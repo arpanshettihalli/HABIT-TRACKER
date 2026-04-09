@@ -1,52 +1,171 @@
-import { useEffect, useState } from 'react'
-import axios from 'axios'
-import HeatmapCalendar from '../components/HeatmapCalendar'
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import axios from 'axios';
 
-const API = 'http://localhost:5000/api'
+const API = 'http://localhost:5000/api';
+const COLORS = ['#6366f1','#ec4899','#14b8a6','#f59e0b','#ef4444','#06b6d4','#84cc16','#a855f7'];
 
-export default function HabitDetail({ habit, onBack }) {
-  const [heatmap, setHeatmap] = useState([])
-  const [streak, setStreak] = useState(0)
+export default function HabitDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [habit, setHabit] = useState(null);
+  const [name, setName] = useState('');
+  const [frequency, setFrequency] = useState('daily');
+  const [color, setColor] = useState('#6366f1');
+  const [toast, setToast] = useState(null);
+
+  const token = localStorage.getItem('token');
+  const auth = { headers: { Authorization: `Bearer ${token}` } };
 
   useEffect(() => {
-    axios.get(`${API}/habits/${habit.id}/heatmap`).then(r => setHeatmap(r.data.completed_dates))
-    axios.get(`${API}/habits/${habit.id}/streak`).then(r => setStreak(r.data.streak))
-  }, [habit.id])
+    const fetchHabit = async () => {
+      try {
+        const res = await axios.get(`${API}/habits`, auth);
+        const match = res.data.find(h => h.id === parseInt(id));
+        if (match) {
+          setHabit(match);
+          setName(match.name);
+          setFrequency(match.frequency);
+          setColor(match.color);
+        } else {
+          navigate('/');
+        }
+      } catch (err) {
+        console.error(err);
+        navigate('/');
+      }
+    };
+    fetchHabit();
+  }, [id]);
+
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleUpdate = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.put(`${API}/habits/${id}`, { name, frequency, color }, auth);
+      showToast('Habit updated! ✓');
+      setTimeout(() => navigate('/'), 500);
+    } catch (err) {
+      showToast('Failed to update', 'error');
+    }
+  };
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const handleDelete = async () => {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      setTimeout(() => setConfirmDelete(false), 3000);
+      return;
+    }
+
+    try {
+      showToast('Deleting habit...');
+      await axios.delete(`${API}/habits/${id}`, auth);
+      showToast('Habit deleted');
+      setTimeout(() => navigate('/'), 500);
+    } catch (err) {
+      console.error("Delete error:", err);
+      showToast(err.response?.data?.message || 'Failed to delete habit', 'error');
+      setConfirmDelete(false);
+    }
+  };
+
+  if (!habit) {
+    return (
+      <div style={{ textAlign: 'center', padding: '4rem', color: 'var(--text-muted)' }}>
+        Loading...
+      </div>
+    );
+  }
 
   return (
-    <div style={{ maxWidth: 700, margin: '0 auto', padding: '24px 16px' }}>
-      <button onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#666', fontSize: 14, padding: 0, marginBottom: 20 }}>
-        ← Back
-      </button>
-
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
-        <div style={{ width: 16, height: 40, borderRadius: 4, background: habit.color }} />
-        <div>
-          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>{habit.name}</h2>
-          {habit.description && <p style={{ margin: '2px 0 0', color: '#888', fontSize: 14 }}>{habit.description}</p>}
+    <div className="page-enter detail-container">
+      <div className="detail-card">
+        <div className="detail-header">
+          <button className="back-btn" onClick={() => navigate('/')}>←</button>
+          <h2>Edit Habit</h2>
         </div>
-      </div>
 
-      {/* Stats row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 28 }}>
-        {[
-          { label: 'Current streak', value: `${streak} days`, highlight: streak > 0 },
-          { label: 'Total completions', value: heatmap.length },
-          { label: 'Frequency', value: habit.frequency }
-        ].map(s => (
-          <div key={s.label} style={{ background: '#f8f9fa', borderRadius: 12, padding: '14px 16px', border: '0.5px solid #eee' }}>
-            <p style={{ margin: 0, fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '.04em' }}>{s.label}</p>
-            <p style={{ margin: '6px 0 0', fontSize: 22, fontWeight: 500, color: s.highlight ? habit.color : '#222' }}>{s.value}</p>
+        <form onSubmit={handleUpdate}>
+          <div className="form-group">
+            <label>Habit Name</label>
+            <input
+              type="text"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              required
+              placeholder="e.g. Morning Run"
+            />
           </div>
-        ))}
+
+          <div className="form-row">
+            <div className="form-group">
+              <label>Frequency</label>
+              <select value={frequency} onChange={e => setFrequency(e.target.value)}>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Color</label>
+              <div className="color-picker">
+                {COLORS.map(c => (
+                  <div
+                    key={c}
+                    className={`color-swatch ${color === c ? 'selected' : ''}`}
+                    style={{ background: c }}
+                    onClick={() => setColor(c)}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Stats */}
+          <div style={{
+            display: 'flex', gap: '16px', margin: '24px 0',
+            padding: '16px', background: 'var(--bg-glass)', borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--border-color)'
+          }}>
+            <div style={{ textAlign: 'center', flex: 1 }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>🔥 {habit.streak}</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Current Streak</div>
+            </div>
+            <div style={{ textAlign: 'center', flex: 1 }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>⭐ {habit.best_streak || 0}</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Best Streak</div>
+            </div>
+            <div style={{ textAlign: 'center', flex: 1 }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{habit.done_today ? '✅' : '⬜'}</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Today</div>
+            </div>
+          </div>
+
+          <div className="btn-group">
+            <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
+              Save Changes
+            </button>
+            <button type="button" className="btn btn-ghost" style={{ width: '100%', justifyContent: 'center' }} onClick={() => navigate('/')}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-danger" style={{ width: '100%', justifyContent: 'center' }} onClick={handleDelete}>
+              {confirmDelete ? 'Are you sure? Click to confirm' : '🗑️ Delete Habit'}
+            </button>
+          </div>
+        </form>
       </div>
 
-      {/* Heatmap */}
-      <div style={{ background: '#f8f9fa', borderRadius: 12, padding: 20, border: '0.5px solid #eee', marginBottom: 16 }}>
-        <p style={{ margin: '0 0 14px', fontSize: 13, fontWeight: 500, color: '#555' }}>Last 365 days</p>
-        <HeatmapCalendar completedDates={heatmap} color={habit.color} />
-      </div>
+      {/* Toast */}
+      {toast && (
+        <div className="toast-container">
+          <div className={`toast ${toast.type}`}>{toast.msg}</div>
+        </div>
+      )}
     </div>
-  )
+  );
 }
